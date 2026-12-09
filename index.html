@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tv_girl — ascii verse</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  #screen{margin:0;color:#777;white-space:pre;line-height:1;
+    font-family:ui-monospace,Consolas,Menlo,"Courier New",monospace}
+  #picker{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
+    flex-direction:column;gap:14px;color:#999;font:15px/1.7 sans-serif;text-align:center}
+  #picker button{padding:8px 18px;cursor:pointer}
+  #credit{position:fixed;bottom:6px;width:100%;text-align:center;color:#444;font:11px monospace}
+  #credit a{color:#666}
+</style>
+</head>
+<body>
+<pre id="screen"></pre>
+<div id="picker">
+  <div>لم يتم تحميل الصورة تلقائياً<br>(طبيعي إذا فتحت الملف مباشرة من جهازك)</div>
+  <button id="pickBtn">اختر صورة tv_girl.png</button>
+  <input id="file" type="file" accept="image/*" hidden>
+</div>
+<div id="credit">ascii_verse_code — <a href="https://github.com/thapasamir/ascii_verse_code">thapasamir</a></div>
+<script>
+"use strict";
+/* نفس منطق tv_girl.py الأصلي لكن بالرسم على المتصفح */
+const DURATION=20, TAU=Math.PI*2, BREATHS=4;
+const RAMP=" .'`,:;-~i!l+rcvxzXYUJCLQ0OZmwqpdbkhao#MW&8%B@$";
+const CROP=[0,17,1200,1280], W=720, H=759, ASPECT=2;
+const CHEST=[430,640], NECK=[470,330];
+const screenEl=document.getElementById("screen");
+const picker=document.getElementById("picker");
+const fileInput=document.getElementById("file");
+const FONT='ui-monospace,Consolas,Menlo,"Courier New",monospace';
+const meas=document.createElement("canvas").getContext("2d");
+let img=null,pink=null,blue=null;
+let cols=0,rows=0,X=null,Y=null,head=null,grain=null,jitter=null;
+
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;
+  let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;
+  return((t^t>>>14)>>>0)/4294967296}}
+
+function loadSource(im){
+  const c=document.createElement("canvas");c.width=W;c.height=H;
+  const g=c.getContext("2d",{willReadFrequently:true});
+  g.imageSmoothingEnabled=true;g.imageSmoothingQuality="high";
+  g.drawImage(im,CROP[0],CROP[1],CROP[2],CROP[3],0,0,W,H);
+  const d=g.getImageData(0,0,W,H).data,n=W*H;
+  img=new Float32Array(n*3);pink=new Float32Array(n);blue=new Float32Array(n);
+  for(let i=0;i<n;i++){
+    const r=d[i*4]/255,gg=d[i*4+1]/255,b=d[i*4+2]/255;
+    img[i*3]=r;img[i*3+1]=gg;img[i*3+2]=b;
+    pink[i]=Math.min(Math.max((r-b)*3,0),1);
+    blue[i]=Math.min(Math.max((b-r)*3,0),1);
+  }
+  picker.style.display="none";resize();
+}
+function resize(){
+  meas.font="100px "+FONT;
+  const chW=meas.measureText("M").width/100||.6;
+  const vw=innerWidth,vh=innerHeight-26;
+  cols=Math.min(160,Math.max(30,Math.floor(vw/(chW*6))));
+  const fs=vw/(cols*chW);
+  rows=Math.max(10,Math.min(Math.round(cols*H/W/ASPECT),Math.floor(vh/fs)));
+  screenEl.style.fontSize=fs+"px";
+  X=new Float32Array(cols*rows);Y=new Float32Array(cols*rows);head=new Float32Array(cols*rows);
+  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+    const k=j*cols+i;
+    const x=(i+.5)*W/cols,y=(j+.5)*H/rows;
+    X[k]=x;Y[k]=y;
+    head[k]=Math.pow(Math.min(Math.max(1-Math.hypot((x-560)/230,(y-250)/190),0),1),.7);
+  }
+  const rng=mulberry32(29);
+  grain=new Float32Array(24*cols*rows);
+  for(let i=0;i<grain.length;i++)grain[i]=rng();
+  jitter=new Float32Array(cols*rows);
+  for(let i=0;i<jitter.length;i++)jitter[i]=rng()-.5;
+}
+function sampleAt(arr,comp,x,y){
+  x=Math.min(Math.max(x,0),W-1.001);y=Math.min(Math.max(y,0),H-1.001);
+  const x0=Math.floor(x),y0=Math.floor(y),fx=x-x0,fy=y-y0;
+  const i00=(y0*W+x0)*3+comp,i10=i00+3,i01=i00+W*3,i11=i01+3;
+  return arr[i00]*(1-fx)*(1-fy)+arr[i10]*fx*(1-fy)+arr[i01]*(1-fx)*fy+arr[i11]*fx*fy;
+}
+function sampleMask(m,x,y){
+  x=Math.min(Math.max(x,0),W-1.001);y=Math.min(Math.max(y,0),H-1.001);
+  const x0=Math.floor(x),y0=Math.floor(y),fx=x-x0,fy=y-y0;
+  const i=y0*W+x0;
+  return m[i]*(1-fx)*(1-fy)+m[i+1]*fx*(1-fy)+m[i+W]*(1-fx)*fy+m[i+W+1]*fx*fy;
+}
+function render(t){
+  const n=cols*rows;
+  const br=.5-.5*Math.cos(TAU*BREATHS*t/DURATION);
+  const sc=1+.011*br, lp=.16*Math.sin(TAU*2*t/DURATION);
+  const gBase=(Math.floor(t*12)%24)*n, top=RAMP.length-1;
+  const groups=new Map();
+  for(let k=0;k<n;k++){
+    const sx=CHEST[0]+(X[k]-CHEST[0])/sc;
+    const sy=CHEST[1]+(Y[k]-CHEST[1])/sc+3.5*br;
+    const th=-.016*br*head[k],cs=Math.cos(th),sn=Math.sin(th);
+    const rx=sx-NECK[0],ry=sy-NECK[1];
+    const ux=NECK[0]+rx*cs+ry*sn-.5;
+    const uy=NECK[1]-rx*sn+ry*cs-.5;
+    const f=1+lp*(sampleMask(pink,ux,uy)-sampleMask(blue,ux,uy));
+    let r=sampleAt(img,0,ux,uy)*f,g=sampleAt(img,1,ux,uy)*f,b=sampleAt(img,2,ux,uy)*f;
+    const mx=Math.max(r,g,b);
+    const gr=grain[gBase+k]-.5;
+    const dens=.015+.6*Math.pow(Math.min(Math.max(mx*1.3+(mx>.08?.05*gr:0),0),1),1.05);
+    let ci;
+    if(dens<.03)ci=0;
+    else{
+      ci=Math.round(Math.pow(Math.min(dens*1.5,1),.6)*top+(dens>.05?jitter[k]:0));
+      ci=Math.min(Math.max(ci,0),top);
+    }
+    const ch=RAMP[ci];
+    if(ch===" "){groups.set(-1,(groups.get(-1)||"")+" ");continue}
+    r=Math.round(Math.min(Math.pow(Math.min(Math.max(r,0),1),.75)*1.4,1)*255)&248;
+    g=Math.round(Math.min(Math.pow(Math.min(Math.max(g,0),1),.75)*1.4,1)*255)&248;
+    b=Math.round(Math.min(Math.pow(Math.min(Math.max(b,0),1),.75)*1.4,1)*255)&248;
+    const key=(r<<16)|(g<<8)|b;
+    groups.set(key,(groups.get(key)||"")+ch);
+  }
+  const css=new Map();
+  for(const key of groups.keys())if(key>=0)
+    css.set(key,"color:rgb("+(key>>16&255)+","+(key>>8&255)+","+(key&255)+")");
+  const lines=[];
+  for(let j=0;j<rows;j++){
+    let line="";
+    for(const[key,str]of groups){
+      let part="";
+      for(let p=j;p<str.length;p+=rows)part+=str[p];
+      if(part)line+=key<0?part:'<span style="'+css.get(key)+'">'+part+"</span>";
+    }
+    lines.push(line);
+  }
+  screenEl.innerHTML=lines.join("\n");
+}
+function loadFile(file){
+  const url=URL.createObjectURL(file),im=new Image();
+  im.onload=()=>{loadSource(im);URL.revokeObjectURL(url)};
+  im.src=url;
+}
+document.getElementById("pickBtn").onclick=()=>fileInput.click();
+fileInput.onchange=()=>{if(fileInput.files[0])loadFile(fileInput.files[0])};
+addEventListener("resize",()=>{if(img)resize()});
+const start=performance.now();
+setInterval(()=>{if(img)render(((performance.now()-start)/1000)%DURATION)},50);
+const im=new Image();
+im.onload=()=>loadSource(im);
+im.onerror=()=>picker.style.display="flex";
+im.src="assets/tv_girl.png";
+</script>
+</body>
+</html>
