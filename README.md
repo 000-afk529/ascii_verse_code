@@ -17,3 +17,11 @@ python tv_girl.py
 ```
 
 Press Ctrl+C to stop.
+
+### rose_for_you.py
+
+```bash
+python rose_for_you.py
+```
+
+Press Ctrl+C to stop. To change the words: `python rose_for_you.py "your words"`
